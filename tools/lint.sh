@@ -49,6 +49,23 @@ else
   skipped+=("editorconfig-checker (brew install editorconfig-checker)")
 fi
 
+if have git; then
+  # The same question CI asks: "git ls-files --eol" reports the stored line
+  # endings as "i/", which is what .gitattributes governs, separately from the
+  # working copy's "w/". Nothing is staged or renormalised to find out, so a
+  # half-finished commit is neither disturbed nor misreported.
+  stored_wrong=$(git ls-files --eol | awk -F'\t' '$1 ~ /^i\/(crlf|mixed)/ {print $2}')
+  if [ -n "${stored_wrong}" ]; then
+    printf '%s\n' "${stored_wrong}" \
+      | sed 's|^|    stored with CRLF, .gitattributes asks for LF: |'
+    report 1 "line endings"
+  else
+    report 0 "line endings"
+  fi
+else
+  skipped+=("git")
+fi
+
 if have xmllint; then
   find . -name 'pom.xml' -not -path './*/target/*' -print0 | xargs -0 xmllint --noout
   report $? xmllint

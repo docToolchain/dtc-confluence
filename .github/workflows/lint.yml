@@ -42,20 +42,19 @@ jobs:
       # writes through the API, which runs no clean filter, so a file it replaces
       # keeps whatever line endings upstream shipped - and a blob that disagrees
       # with .gitattributes leaves the file modified in a checkout nobody touched.
-      # Re-staging the whole tree says it in one step: anything that moves was
-      # stored wrong.
+      # "git ls-files --eol" reports what is stored as "i/", separately from the
+      # working copy's "w/", which is the question asked here; a file declared
+      # binary reports "i/-text" and cannot be flagged by mistake.
       - name: Stored line endings match .gitattributes
         run: |
-          git add --renormalize .
-          if git diff --cached --quiet; then
-            # Leave the index as checked out, so the linters below see what
-            # the commit holds and not a staged tree.
-            git reset --quiet
+          stored_wrong=$(git ls-files --eol \
+            | awk -F'\t' '$1 ~ /^i\/(crlf|mixed)/ {print $2}')
+          if [ -z "${stored_wrong}" ]; then
             exit 0
           fi
-          git diff --cached --name-only | while read -r file; do
-            echo "::error file=${file}::stored line endings do not match" \
-                 ".gitattributes - run 'git add --renormalize ${file}' and commit"
+          printf '%s\n' "${stored_wrong}" | while read -r file; do
+            echo "::error file=${file}::stored with CRLF where .gitattributes asks" \
+                 "for LF - run 'git add --renormalize ${file}' and commit"
           done
           exit 1
       - uses: super-linter/super-linter/slim@2da136927bd4a73596db63044b504547c62cb854 # v9.0.0
