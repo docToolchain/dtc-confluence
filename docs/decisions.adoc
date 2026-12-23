@@ -937,3 +937,25 @@ Where it is not equivalent: a *pinned* view does not come back pinned.
 Its macro exports as an `image::` of its own preview, so the right view is in the right place, but republished it is a picture - the aspect is nowhere in the document to put back.
 One file per view has no pinned views and does not meet this; see the showcase.
 The draft the app keeps beside a diagram is not carried back either, which is deliberate.
+
+== Stored line endings are checked, not trusted
+
+`.gitattributes` asks for LF in the repository and CRLF in the working copy for `mvnw.cmd` and `mvnw.bat`, because `cmd.exe` relies on the carriage return and nothing else does.
+A commit written through the GitHub API runs no clean filter, so what it stores is whatever the author sent.
+Dependabot commits that way: pull request #109 replaced `mvnw.cmd` with the 3.10.3 wrapper's own copy, all 189 lines of it, and the blob carried CRLF.
+Nothing in the build noticed, and nothing was going to: the Maven build does not read line endings, and super-linter is told to skip the wrapper, which is exactly where this landed.
+What a reader notices instead is `git status` reporting `mvnw.cmd` as modified in a checkout nobody has touched - the clean filter normalises the file it reads and finds something else stored.
+
+So the lint job asks `git ls-files --eol`, which reports the stored line endings as `i/` separately from the working copy's `w/`, and fails on anything stored as `crlf` or `mixed`.
+`mvnw.cmd` reads `i/lf w/crlf`, exactly what is wanted, and a file declared binary reads `i/-text`, so it cannot be flagged by mistake.
+No list of paths to keep up to date, and the rule stays in `.gitattributes` instead of being repeated.
+`tools/lint.sh` asks the same question, so what the README promises - that local findings match CI's - stays true.
+
+The first attempt re-staged the tree with `git add --renormalize .` and compared against `HEAD`, which is wrong anywhere but in CI: that diff also shows whatever the author has staged, and `--renormalize` re-reads the working tree, so unstaged edits show up too.
+It reported a staged `tools/lint.sh` as having bad line endings on the first local run.
+Nothing is staged in CI, so the mistake would have survived there indefinitely.
+
+Measured all three ways: against `develop` nothing is reported, against #109's commit `662fe5b` it names `mvnw.cmd` and exits 1, and a run with staged changes passes.
+
+The same pull request also showed the bump to be smaller than it looked.
+Renormalised, the 3.10.3 `mvnw.cmd` is byte for byte the 3.10.0 one, so the whole wrapper update is one line in `.mvn/wrapper/maven-wrapper.properties`.
